@@ -104,15 +104,15 @@ internal static class Bridge
             return new { id = (string?)session?["NowPlayingItem"]?["Id"] };
         }
         if (opts.Action == "DEVICES") return (await Discovery.List(ct)).Keys.ToArray();
-        if (opts.Action is not ("INFO" or "LOAD" or "STOP" or "STATUS" or "PAUSE" or "PLAY" or "SEEK"))
+        if (opts.Action is not ("INFO" or "PREPARE" or "LOAD" or "STOP" or "STATUS" or "PAUSE" or "PLAY" or "SEEK"))
             throw new ApiError(400, "Unknown command");
         Receiver? receiver = null;
-        if (opts.Action != "INFO" && (opts.Device == null ||
+        if (opts.Action is not ("INFO" or "PREPARE") && (opts.Device == null ||
             !(await Discovery.List(ct)).TryGetValue(opts.Device, out receiver)))
             throw new ApiError(400, "Select an available receiver");
 
         JsonObject? media = null;
-        if (opts.Action is "INFO" or "LOAD")
+        if (opts.Action is "INFO" or "PREPARE" or "LOAD")
         {
             if (!Guid.TryParseExact(opts.Id, "N", out var id)) throw new ApiError(400, "Select an item");
             var query = "?userId=" + Uri.EscapeDataString(userId);
@@ -121,10 +121,11 @@ internal static class Bridge
                 (string?)item["MediaType"] is not ("Audio" or "Video") || (string?)item["PlayAccess"] == "None")
                 throw new ApiError(422, "Select a playable video or song");
             var info = await Jelly($"Items/{id:N}/PlaybackInfo" + query,
-                new { UserId = userId, AutoOpenLiveStream = opts.Action == "LOAD", MediaSourceId = opts.Source });
+                new { UserId = userId, AutoOpenLiveStream = opts.Action != "INFO", MediaSourceId = opts.Source });
             if (!Media.Sources(info).Any()) throw new ApiError(422, "No playable source");
             if (opts.Action == "INFO") return Media.Describe(item, info);
             media = Media.Build(item, info, opts, path => Tickets.Seal(new Uri(Server, path), token, origin));
+            if (opts.Action == "PREPARE") return media;
         }
         return await Cast.Run(receiver!, opts, media, link => Tickets.Owns(link, token), ct);
     }

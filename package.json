@@ -8,7 +8,7 @@
     "node": ">=24.2"
   },
   "scripts": {
-    "test": "node --check src/web.js && dotnet run --project test -c Release",
+    "test": "node test/browser.js && dotnet run --project test -c Release",
     "catalog": "node linux/catalog.js"
   }
 }

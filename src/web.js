@@ -94,8 +94,45 @@
     try { await fn(); } catch (e) { message(e.message); }
     finally { controls.forEach(c => c.disabled = false); }
   }
+  // Reuse Jellyfin's Cast SDK when present. Keep the picker inside the click gesture.
+  async function browserCast(selection, position) {
+    const sender = window.chrome.cast;
+    const request = new sender.SessionRequest(sender.media.DEFAULT_MEDIA_RECEIVER_APP_ID);
+    const fail = reject => error => reject(Error(error.description || error.code || 'Cast failed'));
+    const session = await new Promise((resolve,reject) =>
+      sender.requestSession(resolve,fail(reject),request));
+    const data = await api('PREPARE',selection);
+    const media = Object.assign(new sender.media.MediaInfo(data.contentId,data.contentType), data);
+    const load = new sender.media.LoadRequest(media);
+    if (!info.live) load.currentTime = position;
+    await new Promise((resolve,reject) => session.loadMedia(load,resolve,fail(reject)));
+    message('Casting to ' + session.receiver.friendlyName + '. Use Chrome to control playback.');
+  }
+  async function browserReady() {
+    if (location.protocol !== 'https:' || !window.chrome || !navigator.presentation) return false;
+    if (window.chrome.cast?.isAvailable) return true;
+    return new Promise(resolve => {
+      const previous = window.__onGCastApiAvailable;
+      const timer = setTimeout(() => resolve(false), 4000);
+      window.__onGCastApiAvailable = available => {
+        clearTimeout(timer);
+        previous?.(available);
+        if (!available) return resolve(false);
+        const sdk = window.chrome.cast;
+        const request = new sdk.SessionRequest(sdk.media.DEFAULT_MEDIA_RECEIVER_APP_ID);
+        sdk.initialize(new sdk.ApiConfig(request,()=>{},()=>{}),()=>resolve(true),()=>resolve(false));
+      };
+      if (!document.querySelector('script[src*="cast_sender.js"]')) {
+        const script = document.createElement('script');
+        script.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js';
+        script.onerror = () => { script.remove(); resolve(false); };
+        document.head.append(script);
+      }
+    });
+  }
   const key = () => item + '/' + device.value;
   function restore() {
+    $('#remote').hidden = !device.value;
     const same = active?.key === key();
     $('#start').textContent = same ? 'Apply changes' : 'Cast';
     if (same) {
@@ -119,10 +156,12 @@
       item = session.id;
     }
     item ||= active?.item;
-    const [names,details] = await Promise.all([api('DEVICES'),api('INFO').catch(e => e)]);
-    fill('#device',names.map(n => [n,n]),active?.device);
-    $('#remote').hidden = !names.length;
-    if (!names.length) throw Error('No Cast TVs found. Check the TV and server network, then reopen this menu.');
+    const [browser,names,details] = await Promise.all([
+      browserReady(),api('DEVICES').catch(() => []),api('INFO').catch(e => e)]);
+    const receivers = names.map(n => [n,n + ' (server network)']);
+    if (browser) receivers.unshift(['','Choose on this Wi-Fi…']);
+    fill('#device',receivers,active?.device);
+    if (!receivers.length) throw Error('No server TVs found. For nearby TVs use Chrome on desktop or Android over HTTPS.');
     if (details instanceof Error) throw details;
     info = details;
     $('#title').textContent = info.title;
@@ -143,6 +182,11 @@
       position = (await api('STATUS').catch(() => ({position}))).position;
     const selection = {source:$('#source').value, audio:index('#audio'),
       subtitle:index('#subtitle'), quality:$('#quality').value};
+    if (!device.value) {
+      await browserCast(selection,position);
+      if (local && current().element === local) local.pause();
+      return;
+    }
     const result = await api('LOAD',{...selection,position:info.live ? 0 : position});
     if (local && current().element === local) local.pause();
     active = {key:key(),item,device:device.value,...selection};
