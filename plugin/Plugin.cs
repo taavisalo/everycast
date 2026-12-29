@@ -21,7 +21,7 @@ public sealed class Plugin : BasePlugin<Configuration>
 
     public override string Name => "Everycast";
     public override Guid Id => new("693d6ac6-eaa6-4b9b-a30d-dbc3a1623594");
-    public override string Description => "Add Google Cast controls to Jellyfin Web using the Everycast bridge.";
+    public override string Description => "Add Google Cast controls to Jellyfin Web with integrated receiver discovery.";
 }
 
 public sealed class Registration : IPluginServiceRegistrator
@@ -42,6 +42,12 @@ public sealed class WebFilter : IStartupFilter
     {
         var request = context.Request;
         var path = request.Path.Value ?? "";
+        if (path.StartsWith("/everycast/", StringComparison.Ordinal))
+        {
+            await Bridge.Handle(context);
+            return;
+        }
+
         if (!HttpMethods.IsGet(request.Method) ||
             !(path.EndsWith("/web/index.html", StringComparison.OrdinalIgnoreCase) ||
               path.EndsWith("/web/", StringComparison.OrdinalIgnoreCase)))

@@ -9,7 +9,7 @@
       :host{font:16px system-ui;color-scheme:dark}
       button,select{font:inherit;color:white;background:#30333c;border:0;border-radius:10px;padding:11px;min-height:44px;cursor:pointer}
       #open{position:fixed;right:14px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:9999;background:#136386;box-shadow:0 2px 8px #0006}
-      button:disabled{opacity:.5} dialog{box-sizing:border-box;width:min(92vw,380px);max-height:85dvh;border:1px solid #444854;background:#181b22;color:white;border-radius:18px;padding:20px}
+      button:disabled{opacity:.5} dialog{box-sizing:border-box;width:min(92vw,380px);max-height:80vh;max-height:85dvh;border:1px solid #444854;background:#181b22;color:white;border-radius:18px;padding:20px}
       dialog::backdrop{background:#0009} h2{margin:8px 0 18px;font-size:20px}
       label{display:block;color:#c7cbd4;font-size:14px;margin:12px 0}
       select{display:block;margin-top:5px;width:100%;font-size:16px}
@@ -39,6 +39,12 @@
     </dialog>`;
   const $ = selector => root.querySelector(selector);
   const dialog = $('dialog');
+  if (!dialog.showModal) {
+    dialog.hidden = true;
+    dialog.style.cssText = 'position:fixed;inset:10% 0 auto;margin:auto;overflow:auto;z-index:10000;background:#181b22;color:white;padding:16px';
+    dialog.showModal = () => { dialog.hidden = false; dialog.setAttribute('open',''); };
+    dialog.close = () => { dialog.hidden = true; dialog.removeAttribute('open'); };
+  }
   const device = $('#device');
   const message = text => $('output').textContent = text;
   let info, item, active, local;
@@ -104,6 +110,8 @@
     item = now.id;
     local = now.element;
     $('section').hidden = true;
+    $('#remote').hidden = true;
+    device.replaceChildren();
     $('#title').textContent = '';
     dialog.showModal();
     if (!item && local && window.ApiClient.deviceId) {
@@ -113,6 +121,8 @@
     item ||= active?.item;
     const [names,details] = await Promise.all([api('DEVICES'),api('INFO').catch(e => e)]);
     fill('#device',names.map(n => [n,n]),active?.device);
+    $('#remote').hidden = !names.length;
+    if (!names.length) throw Error('No Cast TVs found. Check the TV and server network, then reopen this menu.');
     if (details instanceof Error) throw details;
     info = details;
     $('#title').textContent = info.title;

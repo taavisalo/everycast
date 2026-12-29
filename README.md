@@ -1,117 +1,128 @@
 # Everycast
 
-Experimental MIT-licensed Jellyfin Web extension for Safari on iPhone, iPad and Mac.
-The Jellyfin server plugin adds a Cast button. A small Node service on the
-receiver network speaks Cast V2 to Google's Default Media Receiver. Safari sends
-commands only. Playback can continue after the dialog closes. There is no
-Safari system picker, screen mirroring or native Web Sender SDK integration.
+Everycast adds a Google Cast button to Jellyfin Web in Safari on iPhone, iPad
+and Mac. The Jellyfin server plugin discovers receivers, speaks Cast V2 and
+serves media to Google's Default Media Receiver. Safari acts as the remote.
+The plugin is a single DLL with embedded web controls. No Node service,
+Avahi daemon, additional listening port or iOS app is required.
 
-**Pre-release.** The bridge has in-memory tests. The plugin build, web shell
-injection, Safari interaction, Jellyfin transcoding and physical Cast playback
-need verification before production use.
+**Experimental.** Verify the build and try a test server before production.
+The native bridge still needs physical receiver and Safari validation.
+There is no Safari system picker. A remote phone sees TVs on the Jellyfin
+server network, which may be different from the phone's current Wi-Fi.
 
-## Install on a test instance
+## Install from the dashboard
 
-1. Target Jellyfin Server 10.11.5 with its bundled Web client. Build with the
-   .NET 9 SDK using `dotnet build plugin -c Release`. Copy only
-   `plugin/bin/Release/net9.0/Jellyfin.Plugin.Everycast.dll` into a new
-   `Everycast_0.1.0.0` directory under the server's plugins directory.
-   Restart Jellyfin. The startup filter inserts a deferred script into the
-   uncompressed /web/ or /web/index.html response. It never writes to the web root.
-   If a separate web server serves the shell, omit the DLL and add
-   `<script defer src="/everycast/web.js"></script>` before its closing body tag.
-2. On the receiver LAN, install Node 24.2+ and copy .env.example to .env.
-   Set JELLYFIN_URL to the trusted internal Jellyfin URL including any base path.
-   Set PUBLIC_URL to the exact HTTPS origin used by Safari, with no path.
-   Use a DNS name and trusted certificate that the receiver can resolve and verify.
-   Set CAST_DEVICES to a JSON object mapping names to fixed IP addresses, e.g.
-   `{"Den":{"host":"192.168.1.31"}}`. Permit outbound TCP 8009 to those receivers.
-   Generate MEDIA_KEY with `openssl rand -hex 32`. Put the result in .env,
-   restrict the file to its owner and keep it out of Git.
-3. Run `node --env-file=.env src/server.js`. Check
-   `curl -fsS http://127.0.0.1:8787/health`. Alternatively build
-   `docker build -t everycast:0.1.0 .` and run
-   `docker run --rm --env-file .env -e HOST=0.0.0.0 -p 127.0.0.1:8787:8787 everycast:0.1.0`.
-   For containers use a Jellyfin address reachable inside the container.
-4. Add this location to the existing Jellyfin HTTPS nginx server and reload
-   after a successful `nginx -t`. Keep the original /everycast/ prefix.
-   Allow receiver GET, HEAD and OPTIONS requests without a browser login
-   interstitial. Keep the service on a trusted network.
+The URLs below become available after the first successful GitHub release.
+Use Jellyfin's bundled Web client, served at the site root. The default internal
+Jellyfin address is http://127.0.0.1:8096. Check the networking section first
+if you use a custom port, reverse proxy, container or multiple networks.
 
-   ```nginx
-   location ^~ /everycast/ {
-       proxy_pass http://127.0.0.1:8787;
-       proxy_http_version 1.1;
-       proxy_buffering off;
-       proxy_read_timeout 120s;
-       access_log off;
-   }
-   ```
+1. Open **Dashboard → Plugins → Repositories**, add **Everycast**, and
+   select the matching repository URL.
 
-5. Reload Jellyfin Web with cached site assets cleared. Check the HTML contains
-   /everycast/web.js once and the script returns JavaScript. Open a movie,
-   episode or song, or start local playback. Tap the floating Cast icon.
-   Choose receiver, version, audio, subtitles and quality. Press Cast. Reopen
-   the dialog to pause, resume, seek, stop or apply changes. Applying changes
-   reloads the media at the last receiver position and starts playback.
+   | Jellyfin server | Repository URL |
+   | --- | --- |
+   | 12.4 | `https://github.com/taavisalo/everycast/releases/latest/download/manifest-12.4.json` |
+   | 10.11.5 | `https://github.com/taavisalo/everycast/releases/latest/download/manifest-10.11.5.json` |
 
-To remove, stop the bridge, remove the proxy location and plugin directory
-(or manual script tag), restart Jellyfin and reload the web client.
+2. Save and open **Catalog → Everycast → Install**. Restart Jellyfin during
+   a quiet period. Check that the plugin appears in the installed list.
+3. Refresh Jellyfin Web in Safari. Open a movie, episode or song, or start
+   local playback. Tap the floating Cast icon, choose a TV, version, audio,
+   subtitles and quality, then press Cast. Reopen to pause, resume, stop,
+   seek or apply changes. Track changes reload playback at the TV position.
 
-## Playback scope and tradeoffs
+For a manual Linux installation, extract the matching release ZIP into
+`/var/lib/jellyfin/plugins/Everycast_0.1.0.0/` or the equivalent plugins
+directory for your server. Check that the Jellyfin user can read the DLL.
+Use only one installation method. To uninstall, remove the plugin through
+the dashboard, restart Jellyfin and reload the web client.
 
-- Video uses Jellyfin HLS with H.264 and stereo AAC. Auto requests adaptive
-  streaming up to 1080p and 10 Mbps. Actual variants depend on Jellyfin.
-  Fixed settings request 360p through 1080p. Music uses MP3 at 128–320 kbps.
-  Maximums do not imply upscaling or support for 4K HDR and surround passthrough.
-- Jellyfin burns selected subtitles into the video, including image subtitles
-  where FFmpeg supports them. Enable transcoding for the test user. Font
-  availability and server CPU/GPU capacity affect results. No receiver-side
-  subtitle styling. The bridge itself does no encoding.
-- Each media byte traverses the bridge. Budget network throughput accordingly.
-  Static receiver configuration avoids multicast discovery. The server and
-  Safari must use the same Jellyfin instance. Session detection depends on
-  Jellyfin Web globals and user permissions. Browser fullscreen can hide the
-  button. Leave fullscreen to use it.
-- Individual items only. No queue handoff, automatic next episode or remote
-  watch-progress reporting. Live TV depends on Jellyfin returning an open
-  source. Tuner lifecycle, seeking live streams, DRM and unusual codecs
-  are unverified. Long sessions require a new load after 12 hours.
+If migrating from the development bridge, remove any old /everycast/ proxy
+override and manual script tag. Disable the old everycast.service after
+migration. The new plugin serves /everycast/ directly through Jellyfin.
 
-## Access and operations
+## Networking and configuration
 
-All signed-in users with playback permission can launch on any configured
-receiver, replacing existing playback. Restrict the API at the reverse proxy
-to trusted households. Commands after launch check the Jellyfin session token
-against the receiver content link. The bridge forwards the token internally
-and seals it with the stream URL in an expiring encrypted bearer link.
-Anyone with that link can fetch the stream until expiry or token revocation.
-Avoid URL logging and use TLS. Rotating MEDIA_KEY invalidates existing links.
-Cast devices use self-signed TLS. For identity verification supply a trusted
-uppercase colon-separated SHA-256 certificate fingerprint as the optional
-`pin` alongside each host. Without it the bridge trusts the configured IP.
-Use a trusted LAN. Never send admin credentials to the bridge configuration.
+Use a trusted LAN and a Jellyfin HTTPS URL the TV can resolve and reach.
+Forward the original Host header and /everycast/ routes to Jellyfin. Do not
+put a separate login page in front of receiver media requests. Avoid logging
+media URLs. Use the same Jellyfin server for control and media requests.
+The plugin does not edit the web root.
 
-The service uses Node built-ins only. Use one Git revision per release, build
-the DLL and container before deployment and inject configuration at runtime.
-Keep staging and production on matching runtimes. Replicas share MEDIA_KEY,
-device configuration and the Jellyfin backing service. No disk state or
-sticky sessions are needed. Avoid concurrent commands to one receiver.
-HOST and PORT control binding. Collect JSON events from stdout. SIGTERM
-allows five seconds for draining. Use the same image for one-off checks,
-e.g. `docker run --rm everycast:0.1.0 node --check src/server.js`.
+Jellyfin needs outbound TCP 8009 to the TVs. The plugin sends a multicast
+DNS query to 224.0.0.251 port 5353 on active private IPv4 interfaces and
+listens for unicast responses. It caches the results for 15 seconds. If
+multicast is isolated by Wi-Fi, container networking or a VLAN, configure
+fixed receivers reachable from Jellyfin. Discovery only accepts Cast
+announcements on the local private subnet advertising port 8009.
 
-## Verification
+Optional environment variables go on the Jellyfin process. Restart after
+changes. For systemd use `sudo systemctl edit jellyfin` and include the
+needed settings under `[Service]`. Omit values that already match defaults.
 
-Run `npm test` with Node 24. The test suite uses simulated Jellyfin responses
-and a simulated TLS socket. GitHub Actions also builds the plugin DLL.
+| Variable | Example | Purpose |
+| --- | --- | --- |
+| EVERYCAST_JELLYFIN_URL | `http://127.0.0.1:8096` | Internal API URL. Use only a trusted Jellyfin server because it receives playback tokens. |
+| EVERYCAST_PUBLIC_URL | `https://media.example.org` | Require an exact Safari origin. By default the Origin authority must match Host. |
+| EVERYCAST_DISCOVERY | `false` | Disable automatic discovery and use only fixed receivers. |
+| EVERYCAST_DEVICES | `{"Den":"192.168.1.31"}` | Map display names to IP addresses. Optionally append # followed by the receiver certificate SHA-256 fingerprint. |
 
-Before releasing, exercise each Safari platform with a limited test account
-and a dedicated receiver. Verify playback actually starts on the TV, audio
-language changes on a multi-track MKV, SRT and PGS sync after seeking,
-subtitles turn off, quality changes appear in Jellyfin's transcoding logs,
-and local playback pauses. Test MP3, Live TV if available, phone lock,
-pause/play/stop, a disconnected receiver and an unauthorized user. Confirm
-Jellyfin releases the transcoder and tuner after stopping. Record receiver
-firmware, Jellyfin version and Safari version with results. Redact URLs,
-request headers and tokens from reports.
+Example for a systemd override with a single receiver:
+
+```ini
+[Service]
+Environment='EVERYCAST_DEVICES={"Den":"192.168.1.31"}'
+Environment=EVERYCAST_DISCOVERY=false
+```
+
+All authenticated users with playback permission can launch on any listed
+receiver and interrupt its current content. Only use this on a trusted
+server. For shared networks, disable discovery and pin fixed receivers.
+Cast TLS uses self-signed certificates. Unpinned receivers rely on LAN trust.
+Control checks the session token against the media link after launch.
+Encrypted bearer links allow playback for up to 12 hours and expire on
+Jellyfin restart. Anyone with a link can fetch that stream while it is valid.
+The process holds the protection key in memory. Load-balanced deployments
+need session affinity for the TV and browser.
+
+## Playback scope
+
+- H.264 video with stereo AAC over HLS, with an adaptive request up to 1080p
+  or fixed 360p, 480p, 720p and 1080p limits. Jellyfin determines available
+  variants. Music uses MP3 at 128–320 kbps.
+- Selected subtitles are burned in by Jellyfin. Enable video transcoding
+  and check FFmpeg support, fonts and CPU/GPU capacity. Media bytes pass
+  through Jellyfin's HTTP stack. Check bandwidth and concurrent stream limits.
+- Individual items only. Remote watch progress, queues, automatic next episode,
+  tuner lifecycle, HDR, DRM and surround passthrough are outside the verified
+  scope. Leave iOS fullscreen to use the controls. Client integration relies
+  on Jellyfin Web globals and a modern Safari release. TV firmware and
+  network restrictions can prevent playback.
+
+## Build, test and publish
+
+Use the .NET 10 SDK with .NET 9 targeting packs. Run:
+
+```sh
+dotnet run --project test -c Release
+dotnet build plugin -c Release
+```
+
+The net10.0 DLL targets Jellyfin 12.4. The net9.0 DLL targets 10.11.5.
+Node 24, zip and unzip are build tools for JavaScript syntax checks and the
+release catalog. There are no npm dependencies. Run `npm test` and
+`npm run catalog` after building. On a disposable Linux Docker runner,
+`sh linux/smoke.sh` starts Jellyfin 12.4 with the packaged DLL and checks
+the web shell, embedded script and unauthenticated API rejection.
+
+Pushes and pull requests run verification. For a release, run **Actions →
+Build and test → Run workflow** on main. The publish job creates a release
+and uploads both ZIPs and manifests after verification. Keep package.json
+and the four-part project version aligned. Use a new version for each release.
+
+Before shipping, verify physical playback on each Safari platform and
+multiple Cast devices. Check audio switching, SRT and PGS sync after seeking,
+quality changes, screen lock, recovery after TV disconnect and server cleanup
+after stop. Redact URLs, headers and tokens in reports.

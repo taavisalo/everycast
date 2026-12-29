@@ -4,9 +4,11 @@
   "type": "module",
   "license": "MIT",
   "private": true,
-  "engines": {"node": ">=24.2"},
+  "engines": {
+    "node": ">=24.2"
+  },
   "scripts": {
-    "start": "node src/server.js",
-    "test": "node --check src/web.js && node --test"
+    "test": "node --check src/web.js && dotnet run --project test -c Release",
+    "catalog": "node linux/catalog.js"
   }
 }

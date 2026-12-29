@@ -1,13 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+    <JellyfinVersion Condition="'$(TargetFramework)' == 'net9.0'">10.11.5</JellyfinVersion>
+    <JellyfinVersion Condition="'$(TargetFramework)' == 'net10.0'">12.4.0</JellyfinVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Version>0.1.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../src/web.js" LogicalName="Everycast.web.js" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Jellyfin.Controller" Version="10.11.5" ExcludeAssets="runtime" />
-    <PackageReference Include="Jellyfin.Model" Version="10.11.5" ExcludeAssets="runtime" />
+    <PackageReference Include="Jellyfin.Controller" Version="$(JellyfinVersion)" ExcludeAssets="runtime" />
+    <PackageReference Include="Jellyfin.Model" Version="$(JellyfinVersion)" ExcludeAssets="runtime" />
   </ItemGroup>
 </Project>

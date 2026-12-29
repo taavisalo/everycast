@@ -1,5 +1,5 @@
 name: Build and test
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -10,13 +10,50 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm test
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: |
+            9.0.x
+            10.0.x
+      - run: npm test
       - run: dotnet build plugin -c Release
       - uses: actions/upload-artifact@v4
         with:
-          name: Jellyfin.Plugin.Everycast
+          name: Jellyfin.Plugin.Everycast-10.11.5
           path: plugin/bin/Release/net9.0/Jellyfin.Plugin.Everycast.dll
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jellyfin.Plugin.Everycast-12.4
+          path: plugin/bin/Release/net10.0/Jellyfin.Plugin.Everycast.dll
+          if-no-files-found: error
+      - run: node linux/catalog.js
+      - run: sh linux/smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jellyfin-catalog
+          path: |
+            dist/manifest-*.json
+            dist/Everycast-*.zip
+          if-no-files-found: error
+  publish:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Jellyfin-catalog
+          path: assets
+      - name: Publish versioned plugin packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          gh release create "v$version" assets/*.zip assets/*.json \
+            --target "$GITHUB_SHA" --title "Everycast $version" --generate-notes --latest
